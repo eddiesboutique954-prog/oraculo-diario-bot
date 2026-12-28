@@ -6,6 +6,7 @@ Diseño cinematográfico: oscuro, misterioso, tipografía impactante
 import os
 import math
 import random
+import re
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 from config import THUMBNAIL_CONFIG, OUTPUT_DIR
 from generators.tarot_deck import get_real_tarot_card_image
@@ -79,8 +80,9 @@ def create_tarot_thumbnail(title: str, lang: str = "es",
     draw.rounded_rectangle([40, 40, 420, 88], radius=8, fill=(200, 10, 10))
     draw.text((230, 64), badge_text, font=font_badge, fill=(255, 255, 255), anchor="mm")
 
-    # Título principal en 2-3 líneas, letras grandes doradas
-    words = title.upper().replace("🔮","").replace("🌕","").replace("⚡","").replace("🌍","").strip().split()
+    # Título principal en 2-3 líneas, letras grandes doradas (sin emojis que produzcan □)
+    clean_title = re.sub(r"[^\w\sáéíóúÁÉÍÓÚñÑüÜ.,:;!¡?¿()\'\"-]", "", title.upper()).replace("#SHORTS", "").strip()
+    words = clean_title.split()
     lines, curr = [], ""
     for w in words:
         if len(curr + " " + w) <= 13:
@@ -99,32 +101,12 @@ def create_tarot_thumbnail(title: str, lang: str = "es",
         # Texto dorado
         draw.text((52, y), line, font=font_big, fill=(255, 218, 50))
 
-    # Nombre de la carta en la parte inferior izquierda
-    draw.line([(40, height - 95), (500, height - 95)], fill=(255, 215, 0), width=2)
+    # Nombre de la carta en la parte inferior izquierda (100% limpio, sin publicidad)
+    draw.line([(40, height - 105), (540, height - 105)], fill=(255, 215, 0), width=3)
     card_label = info.get("card_label", "CARTA")
     card_display = f"{card_label}: {card_name.upper()}"
-    draw.text((52, height - 75), card_display, font=font_sub, fill=(255, 215, 0))
-
-    # ── Banner de WhatsApp en la miniatura ────────────────────────────────
-    try:
-        font_wa_hdr = ImageFont.truetype("arialbd.ttf", 22)
-        font_wa_num = ImageFont.truetype("arialbd.ttf", 28)
-    except Exception:
-        font_wa_hdr = font_wa_num = ImageFont.load_default()
-
-    bx1, by1, bx2, by2 = 40, height - 165, 520, height - 55
-    # Caja verde WhatsApp
-    draw.rounded_rectangle([bx1, by1, bx2, by2], radius=14,
-                           fill=(6, 20, 14), outline=(37, 211, 102), width=3)
-    draw.rounded_rectangle([bx1 + 4, by1 + 4, bx2 - 4, by2 - 4], radius=10,
-                           outline=(255, 215, 0), width=1)
-    bcx = (bx1 + bx2) // 2
-    draw.text((bcx, by1 + 15), "LECTURA PRIVADA • $10 USD",
-              font=font_wa_hdr, fill=(255, 225, 80), anchor="mt")
-    draw.text((bcx, by1 + 50), "+57 305 338 9704",
-              font=font_wa_num, fill=(255, 255, 255), anchor="mt")
-    draw.text((bcx, by1 + 85), "WhatsApp • 3 Preguntas",
-              font=font_wa_hdr, fill=(37, 211, 102), anchor="mt")
+    draw.text((54, height - 78), card_display, font=font_sub, fill=(0, 0, 0))
+    draw.text((52, height - 80), card_display, font=font_sub, fill=(255, 215, 0))
 
     # Borde exterior dorado fino
     draw.rectangle([8, 8, width - 8, height - 8], outline=(255, 215, 0), width=4)

@@ -1,16 +1,15 @@
 """
-🔮 Motor de Guiones Virales de Alta Retención (Arquitectura +1.000.000 Vistas)
-Fórmulas probadas de los canales más virales del mundo en Tarot y Espiritualidad:
-1. Thumb-Stop Hook (0-1.5s): Letras de personas especiales, advertencias urgentes y milagros en 48h.
-2. Bucle Infinito (Infinite Loop): La última frase empalma de forma invisible con la primera.
-3. Ritual de Comentarios Masivos: Llamadas de afirmación que generan miles de comentarios (Hecho Está, Iniciales).
-4. Pacing Ultra Rápido (18-24 segundos): Máxima tasa de finalización y repetición en el feed de Shorts.
+🔮 Motor de Guiones Virales de Alta Retención (14-17 segundos / Loop >125%)
+Diseñado para máximo VVSA (Viewed vs Swiped Away) y repetición automática:
+1. Hook visceral instantáneo (0-1.5s): 6-9 palabras que frenan el pulgar.
+2. Pacing ultra ágil (36-45 palabras habladas): ~14-17 segundos para doble vuelta.
+3. Bucle Infinito invisible: la última frase empalma directo con el inicio.
+4. Títulos 100% únicos: cero duplicados para evitar supresión del algoritmo.
 """
 
 import json
 import random
 import re
-from datetime import datetime
 import requests
 from config import OPENROUTER_API_KEY
 
@@ -45,23 +44,41 @@ LETRAS_INICIALES_POOL = [
     "C, J o M", "L, E o S", "A, R o D", "M, V o T", "K, Y o H"
 ]
 
+TIME_TRIGGERS_ES = [
+    "antes de medianoche",
+    "en las próximas 24 horas",
+    "antes de que termine la semana",
+    "esta misma noche",
+    "en menos de 48 horas",
+]
+
+# Modelos gratuitos activos verificados en OpenRouter
 FREE_MODELS_POOL = [
-    "openrouter/free",
-    "liquid/lfm-2.5-2.6b:free",
     "google/gemma-4-31b-it:free",
     "google/gemma-4-26b-a4b-it:free",
     "nvidia/nemotron-3.5-lightning:free",
-    "nvidia/nemotron-3-super-120b-a12b:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "z-ai/glm-5.3:free",
+    "liquid/lfm-3-1.7b:free",
 ]
 
+BANNED_SPAM_TERMS = [
+    "whatsapp", "$10", "dólares", "dolares", "cop", "dinero inesperado",
+    "destraba tu economía", "lectura privada", "consulta privada", "wa.me",
+]
+
+
 def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
+    if not OPENROUTER_API_KEY:
+        return ""
+
     headers = {
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
         "HTTP-Referer": "https://oraculo-diario.com",
         "X-Title": "Oraculo Diario Bot",
     }
-    
+
     for model in FREE_MODELS_POOL:
         try:
             print(f"[IA] Consultando modelo viral: {model}...")
@@ -74,10 +91,10 @@ def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    "max_tokens": 1000,
-                    "temperature": 0.85,
+                    "max_tokens": 700,
+                    "temperature": 0.9,
                 },
-                timeout=25,
+                timeout=22,
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -85,183 +102,242 @@ def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
                 if choices:
                     msg = choices[0].get("message", {})
                     content = msg.get("content") or ""
-                    # Limpiar razonamientos o bloques de pensamiento
-                    content = re.sub(r'<think>.*?</think>', '', content, flags=re.DOTALL).strip()
+                    content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
                     if content:
-                        print(f"[IA] Exito con modelo: {model}")
+                        print(f"[IA] Éxito con modelo: {model}")
                         return content
-        except Exception as e:
+        except Exception:
             continue
     return ""
 
+
 def _parse_json(raw: str) -> dict:
     try:
-        clean = re.sub(r'```json\s*', '', raw)
-        clean = re.sub(r'```', '', clean)
-        match = re.search(r'\{.*\}', clean, re.DOTALL)
+        clean = re.sub(r"```json\s*", "", raw)
+        clean = re.sub(r"```", "", clean)
+        match = re.search(r"\{.*\}", clean, re.DOTALL)
         if match:
             return json.loads(match.group(0))
     except Exception:
         pass
     return {}
 
-# ══════════════════════════════════════════════════════════════════════════════
-# FÓRMULAS DE ALTO IMPACTO VIRAL (+1M VISTAS)
-# ══════════════════════════════════════════════════════════════════════════════
 
-def build_viral_archetype(card: str, sign: str = None, lang: str = "es") -> dict:
-    """Genera guiones de élite probados para retención >115% y viralidad masiva"""
+def _sanitize_script_data(data: dict) -> dict:
+    """Elimina cualquier término comercial o spam de título, guion y comentario."""
+    for field in ("title", "hook", "script", "comment_ritual"):
+        val = data.get(field)
+        if isinstance(val, str):
+            low = val.lower()
+            if any(term in low for term in BANNED_SPAM_TERMS):
+                return {}
+    return data
+
+
+def build_viral_archetype(card: str, sign: str = None, lang: str = "es",
+                          content_type: str = None) -> dict:
+    """Genera guiones cortos (14-17s) con bucle perfecto y títulos 100% únicos."""
     if not sign:
         sign = random.choice(ZODIAC_SIGNS_ES)
     iniciales = random.choice(LETRAS_INICIALES_POOL)
+    primera_letra = iniciales.split(",")[0].strip()
+    tiempo = random.choice(TIME_TRIGGERS_ES)
+    sign_up = sign.upper()
+    card_up = card.upper()
 
     archetypes = [
-        # ARQUETIPO 1: INICIALES / AMOR Y OBSESIÓN OCULTA (El más compartido)
+        # 1. INICIALES / SILENCIO ROTO (15s)
         {
             "content_type": "tarot",
-            "title": f"🚨 NO deslices: Alguien con inicial {iniciales[0]} no puede olvidarte 💔 #shorts",
-            "hook": f"No deslices este video. Si tu persona especial tiene las iniciales {iniciales} o es {sign}, esto es urgente.",
+            "title": random.choice([
+                f"🚨 Inicial {primera_letra} con {card}: NO aguanta más el silencio 💔 #shorts",
+                f"💔 Si su inicial es {primera_letra}, mira lo que {card} destapa hoy #shorts",
+                f"👁️ {card} expone a alguien con inicial {primera_letra} {tiempo} #shorts",
+            ]),
+            "hook": f"Si su inicial es {iniciales}, NO deslices.",
             "script": (
-                f"No deslices este video. Si tu persona especial tiene las iniciales {iniciales} o es {sign}, esto es urgente: "
-                f"anoche estuvo a punto de romper el silencio y escribirte, pero el orgullo le ganó. "
-                f"La carta de {card} revela que no puede sacarte de su cabeza y mira tus fotos en secreto. "
-                f"Deja sus iniciales en los comentarios para romper el orgullo que los separa, y no olvides que..."
+                f"Si su inicial es {iniciales} y te ignora, escucha esto: "
+                f"anoche estuvo a punto de escribirte porque no soporta tu ausencia. "
+                f"{card} revela que su orgullo se quiebra {tiempo}. "
+                f"Deja su inicial en comentarios para abrir ese camino, y recuerda que..."
             ),
-            "caption_lines": [f"INICIALES {iniciales}", "MIRA TUS FOTOS", "COMENTA SU INICIAL"],
-            "comment_ritual": f"👇 Deja las iniciales de esa persona ({iniciales}) para romper su orgullo y activar la comunicación ✨",
-            "tags": ["tarot", "tarotamor", "pareja", "ex", "horoscopo", "predicciones", "shorts"]
+            "caption_lines": [f"INICIALES {iniciales}", card_up, "COMENTA SU INICIAL"],
+            "comment_ritual": f"👇 Escribe su inicial ({iniciales}) si sientes que piensa en ti en este momento ✨",
+            "tags": ["tarot", "tarotamor", "iniciales", "amor", "horoscopo", "shorts"],
         },
-        # ARQUETIPO 2: ADVERTENCIA DE TRAICIÓN INMINENTE (Máxima curiosidad)
+        # 2. ADVERTENCIA DE TRAICIÓN OCULTA (15s)
         {
             "content_type": "tarot",
-            "title": f"⚠️ CUIDADO: La traición que {card} te va a revelar hoy 😱 #shorts",
-            "hook": "Detén este video ahora mismo. Alguien muy cercano te sonríe de frente, pero oculta algo.",
+            "title": random.choice([
+                f"⚠️ CUIDADO: {card} destapa una mentira {tiempo} 😱 #shorts",
+                f"🚨 Alerta de {card}: alguien finge frente a ti ({sign}) 👁️ #shorts",
+                f"⚡ {card} revela quién habla a tus espaldas hoy ⚠️ #shorts",
+            ]),
+            "hook": "Alguien te sonríe, pero oculta algo grave.",
             "script": (
-                f"Detén este video ahora mismo. Alguien muy cercano te sonríe de frente, pero oculta una conversación que te rompería el corazón. "
-                f"La carta de {card} revela que su envidia hacia ti no es por lo que tienes, sino por tu brillo. "
-                f"En menos de 48 horas una coincidencia extraña te mostrará la verdad sin que muevas un solo dedo. "
-                f"Comenta 'ME PROTEJO' para activar la justicia divina hoy, y recuerda con atención..."
+                f"Alguien te sonríe de frente, pero oculta una conversación que cambiará todo. "
+                f"La carta de {card} muestra que una coincidencia extraña destapará la verdad {tiempo}. "
+                f"No tendrás que hacer nada. Comenta ME PROTEJO para blindarte hoy, porque..."
             ),
-            "caption_lines": ["ALERTA DE TRAICIÓN", "SE REVELA EN 48H", "ESCRIBE 'ME PROTEJO'"],
-            "comment_ritual": "🛡️ Comenta 'ME PROTEJO' para sellar tu escudo energético y alejar la falsedad de tu vida hoy ✨",
-            "tags": ["tarot", "advertencia", "karma", "justiciadivina", "enemigosocultos", "shorts"]
+            "caption_lines": ["ALERTA OCULTA", card_up, "COMENTA 'ME PROTEJO'"],
+            "comment_ritual": "🛡️ Comenta 'ME PROTEJO' para alejar la hipocresía y activar tu escudo hoy ✨",
+            "tags": ["tarot", "advertencia", "intuicion", "verdad", "destino", "shorts"],
         },
-        # ARQUETIPO 3: LA SEÑAL QUE PEDISTE AL UNIVERSO (Alta conexión emocional, cero palabras bloqueadas)
+        # 3. SEÑAL DEL UNIVERSO / INTUICIÓN (15s)
         {
-            "content_type": "tarot",
-            "title": f"⚡️ La señal que pediste anoche te la da {card} 👁️ #shorts",
-            "hook": "Si anoche antes de dormir le pediste una señal al universo, no deslices.",
+            "content_type": "reflexion",
+            "title": random.choice([
+                f"⚡ La señal que pediste llega con {card} ({sign}) 👁️ #shorts",
+                f"🔮 {card} responde tu duda de anoche {tiempo} ✨ #shorts",
+                f"👁️ No fue coincidencia ver {card} hoy, {sign} ⚡ #shorts",
+            ]),
+            "hook": "Si anoche pediste una señal, detente.",
             "script": (
-                f"Si anoche antes de dormir le pediste una señal al universo, no deslices: "
-                f"tus dudas sobre esa persona no eran paranoia, era tu intuición avisándote la verdad. "
-                f"La carta de {card} confirma que el ciclo de mentiras se rompe esta misma semana y todo saldrá a la luz sin que muevas un dedo. "
-                f"Comenta 'CONFIRMO' para sellar tu paz y claridad mental hoy, y recuerda que..."
+                f"Si anoche antes de dormir pediste una señal clara, detente aquí: "
+                f"tus presentimientos no eran exageración, tu intuición tenía razón desde el inicio. "
+                f"{card} confirma que todo se aclara {tiempo}. Comenta CONFIRMO para recibir paz, y..."
             ),
-            "caption_lines": ["LA SEÑAL QUE PEDISTE", "TU INTUICIÓN ACERTÓ", "ESCRIBE 'CONFIRMO'"],
-            "comment_ritual": "✨ Comenta 'CONFIRMO' para recibir la claridad del universo y activar tu paz mental hoy ✨",
-            "tags": ["tarot", "señaldeluniverso", "intuicion", "destino", "oraculo", "shorts"]
+            "caption_lines": ["SEÑAL URGENTE", card_up, "COMENTA 'CONFIRMO'"],
+            "comment_ritual": "✨ Comenta 'CONFIRMO' para reclamar claridad mental y cerrar ciclos hoy 🔮",
+            "tags": ["tarot", "señaldeluniverso", "intuicion", "oraculo", "espiritualidad", "shorts"],
         },
-        # ARQUETIPO 4: ALERTA DE ZODÍACO (Altísimo engagement por pertenencia de signo)
+        # 4. ZODÍACO URGENTE (14s)
         {
             "content_type": "zodiaco",
-            "title": f"⚠️ CUIDADO {sign.upper()}: Lo que ocultan por ti con {card} 💔 #shorts",
-            "hook": f"No deslices si eres de {sign}. Alguien oculta algo que debes saber.",
+            "title": random.choice([
+                f"⚠️ {sign_up}: {card} revela arrepentimiento real 💔 #shorts",
+                f"🚨 ATENCIÓN {sign_up}: lo que {card} anuncia {tiempo} 🔮 #shorts",
+                f"💔 {sign_up}, no ignores este giro de {card} hoy ⚡ #shorts",
+            ]),
+            "hook": f"{sign_up}: alguien se arrepiente en silencio.",
             "script": (
-                f"No deslices si eres de {sign}: alguien muy cercano oculta un sentimiento que no se atreve a decirte a la cara. "
-                f"La carta de {card} revela que esa persona se arrepiente profundamente del orgullo con el que te trató. "
-                f"Comenta tu signo {sign} para reclamar la justicia divina en tu favor, y sobre todo recuerda..."
+                f"No deslices si eres de {sign}: esa persona que te falló no deja de pensar en cómo te trató. "
+                f"La carta de {card} marca un giro inevitable {tiempo}. "
+                f"Comenta {sign_up} para sellar tu calma hoy, y no olvides que..."
             ),
-            "caption_lines": [f"ALERTA {sign.upper()}", "ARREPENTIMIENTO OCULTO", f"COMENTA {sign.upper()}"],
-            "comment_ritual": f"♈️ Deja tu signo {sign} en los comentarios para sellar tu energía y abrir tus caminos ✨",
-            "tags": [sign.lower(), "zodiaco", "tarot", "horoscopo", "astrologia", "shorts"]
+            "caption_lines": [f"ALERTA {sign_up}", card_up, f"COMENTA {sign_up}"],
+            "comment_ritual": f"♈️ Escribe {sign_up} en los comentarios si resonó contigo este mensaje de {card} ✨",
+            "tags": [sign.lower(), "zodiaco", "horoscopo", "tarot", "astrologia", "shorts"],
         },
-        # ARQUETIPO 5: EL KARMA DE QUIEN TE HIZO DAÑO (Vindicación emocional pura)
+        # 5. KARMA Y JUSTICIA DIVINA (15s, título siempre único con carta + tiempo + signo)
         {
             "content_type": "tarot",
-            "title": f"👁️ El karma de quien te rompió el corazón ya empezó a actuar ⚖️ #shorts",
-            "hook": "La persona que se burló de tus sentimientos y se fue como si nada ya empezó a pagar.",
+            "title": random.choice([
+                f"⚖️ {card} activa el karma para quien te dañó ({sign}) 👁️ #shorts",
+                f"👁️ Justicia de {card}: vuelve buscando perdón {tiempo} ⚖️ #shorts",
+                f"⚖️ Quien jugó contigo enfrenta a {card} hoy 🔮 #shorts",
+            ]),
+            "hook": "Quien se fue burlándose ya empezó a sentirlo.",
             "script": (
-                f"La persona que se burló de tus sentimientos y se fue como si nada ya empezó a pagar su karma. "
-                f"Las cartas muestran que en soledad se da cuenta del grave error que cometió al perderte. "
-                f"La carta de {card} confirma que la justicia divina tarda pero nunca falla, y antes de fin de mes buscará pedirte perdón. "
-                f"Comenta 'HECHO ESTÁ' para devolver toda mala vibra y liberar tu paz, y ten la certeza de que..."
+                f"Quien jugó con tu corazón y se alejó sin remordimiento hoy siente el vacío que dejó. "
+                f"{card} anuncia que la verdad alcanza a cada persona {tiempo} y buscará tu perdón. "
+                f"Comenta HECHO ESTÁ para soltar esa carga, porque..."
             ),
-            "caption_lines": ["EL KARMA ACTÚA", "ARREPENTIMIENTO REAL", "COMENTA 'HECHO ESTÁ'"],
-            "comment_ritual": "⚖️ Comenta 'HECHO ESTÁ' para soltar esa carga y dejar que la justicia divina actúe a tu favor ✨",
-            "tags": ["tarot", "karma", "retornodelamor", "arrepentimiento", "justicia", "shorts"]
-        }
+            "caption_lines": ["JUSTICIA DIVINA", card_up, "COMENTA 'HECHO ESTÁ'"],
+            "comment_ritual": "⚖️ Comenta 'HECHO ESTÁ' para soltar el peso del pasado y avanzar en paz ✨",
+            "tags": ["tarot", "karma", "justicia", "arrepentimiento", "destino", "shorts"],
+        },
+        # 6. REGRESO / MENSAJE INESPERADO DE MADRUGADA (15s)
+        {
+            "content_type": "tarot",
+            "title": random.choice([
+                f"📩 {card} anuncia un mensaje inesperado ({iniciales[0]}) {tiempo} 🔮 #shorts",
+                f"🕯️ Por qué revisa tu perfil: {card} lo explica todo 👁️ #shorts",
+                f"💫 {card} y la conexión que no logra romper ({sign}) 💔 #shorts",
+            ]),
+            "hook": f"Revisa tus fotos antes de dormir.",
+            "script": (
+                f"Aunque aparente indiferencia, esa persona entra a mirar tus estados en silencio cada noche. "
+                f"La carta de {card} muestra que una excusa cualquiera traerá un mensaje {tiempo}. "
+                f"Comenta RECIBO para abrir esta revelación, y recuerda que..."
+            ),
+            "caption_lines": ["TE OBSERVA EN SECRETO", card_up, "COMENTA 'RECIBO'"],
+            "comment_ritual": "🔮 Comenta 'RECIBO' y deja la inicial de quien vino a tu mente al instante ✨",
+            "tags": ["tarot", "tarotamor", "conexion", "mensajes", "destino", "shorts"],
+        },
     ]
 
-    selected = random.choice(archetypes)
+    if content_type in ("zodiaco", "reflexion"):
+        filtered = [a for a in archetypes if a["content_type"] == content_type]
+        selected = random.choice(filtered or archetypes)
+    else:
+        selected = random.choice(archetypes)
+
     selected["card"] = card
     selected["cards"] = [card]
     selected["sign"] = sign
     selected["lang"] = lang
     return selected
 
-def generate_tarot_script(lang: str = "es", card: str = None, situacion: str = None) -> dict:
+
+def generate_tarot_script(lang: str = "es", card: str = None, situacion: str = None,
+                          content_type: str = None) -> dict:
     if not card:
         card = random.choice(MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN)
     sign = random.choice(ZODIAC_SIGNS_ES if lang == "es" else ZODIAC_SIGNS_EN)
+    iniciales = random.choice(LETRAS_INICIALES_POOL)
 
-    # Intentar generar con IA
     system = (
-        "Eres el guionista de YouTube Shorts #1 del mundo en Tarot y Espiritualidad. "
-        "Tus videos superan el 120% de retención porque utilizas BUCLE INFINITO (la última frase empalma de forma imperceptible con la primera frase del hook), "
-        "ganchos psicológicos demoledores con iniciales de personas o advertencias urgentes, y un llamado a comentar que genera miles de interacciones. "
-        "Escribe en español íntimo, místico y visceral. Devuelve ÚNICAMENTE un objeto JSON válido."
+        "Eres el mejor guionista de YouTube Shorts en español de Tarot y Espiritualidad. "
+        "Tus videos logran retención superior al 125% porque duran 14-16 segundos, usan BUCLE INFINITO "
+        "(la última frase conecta gramaticalmente con el inicio), ganchos emocionales viscerales y cero relleno. "
+        "PROHIBIDO mencionar dinero, economía, precios, WhatsApp o consultas pagas. "
+        "Devuelve ÚNICAMENTE JSON válido."
     )
-    user = f"""Crea un guion VIRAL para YouTube Shorts de 20 A 24 SEGUNDOS (50 a 60 palabras exactas habladas).
+    user = f"""Crea un guion VIRAL para YouTube Shorts de 14 A 16 SEGUNDOS (36 a 45 PALABRAS EXACTAS habladas).
 CARTA: {card}
 SIGNO DESTACADO: {sign}
+INICIALES OPCIONALES: {iniciales}
 
-REGLAS DE ORO (+1M VISTAS):
-1. HOOK (0 a 2s): Inicia con impacto visceral ("No deslices este video...", "Si tu persona especial tiene las iniciales...", "Detén este video ahora mismo...").
-2. HISTORIA (3 a 16s): Revelación íntima que {card} destapa sobre esa persona o dinero.
-3. BUCLE INFINITO + COMENTARIO (17 a 22s):
-   - Invita a comentar una afirmación (ej: 'HECHO ESTÁ' o sus iniciales).
-   - La última frase debe quedar en suspenso conectando con la primera palabra del hook.
-   - NO menciones WhatsApp, precios, lecturas privadas ni servicios pagos.
+REGLAS OBLIGATORIAS:
+1. TÍTULO ÚNICO: Incluye "{card}" o "{sign}" con intriga alta, emojis y #shorts al final.
+2. HOOK VISUAL (campo "hook"): Máximo 7 palabras impactantes para texto grande arriba en pantalla.
+3. GUION HABLADO (campo "script"): Entre 36 y 45 palabras exactas, tono íntimo y misterioso:
+   - Primeros 2s: gancho que frena el dedo ("Si...", "Alguien...", "Detente...").
+   - Medio: qué revela {card} sobre esa persona, intuición o giro emocional en 24-48h.
+   - Final (bucle infinito + comentario): invita a comentar una palabra clave ('HECHO ESTÁ', 'CONFIRMO' o su signo) y termina en suspenso conectando con la primera frase.
+4. PROHIBIDO: No menciones WhatsApp, precios, dólares, dinero inesperado ni ventas.
 
 Responde SOLO en JSON:
 {{
-  "title": "titulo de alta curiosidad con emojis y #shorts",
-  "hook": "frase de inicio demoledora",
-  "script": "guion continuo de 50 a 60 palabras con bucle infinito al final",
-  "caption_lines": ["FRASE 1 IMPACTO", "FRASE 2 REVELACION", "COMENTA 'HECHO ESTÁ'"],
-  "comment_ritual": "texto para el comentario fijado que incita a comentar masivamente",
+  "title": "titulo corto de alta curiosidad con {card} y #shorts",
+  "hook": "máximo 7 palabras de impacto",
+  "script": "guion continuo de 36 a 45 palabras con bucle infinito al final",
+  "caption_lines": ["FRASE 1", "{card.upper()}", "COMENTA 'CONFIRMO'"],
+  "comment_ritual": "comentario corto invitando a responder para activar el algoritmo",
   "tags": ["tarot", "tarotamor", "predicciones", "horoscopo", "shorts"]
 }}"""
 
     raw = _call_openrouter(system, user)
-    ai_data = _parse_json(raw)
+    ai_data = _sanitize_script_data(_parse_json(raw))
 
-    # Si la IA respondió con datos válidos, los usamos enriqueciendo con metadata
-    if ai_data and ai_data.get("script") and len(ai_data.get("script", "").split()) >= 35:
-        ai_data.setdefault("content_type", "tarot")
+    words = ai_data.get("script", "").split() if ai_data else []
+    if ai_data and 30 <= len(words) <= 55 and ai_data.get("title"):
+        ai_data.setdefault("content_type", content_type or "tarot")
         ai_data.setdefault("card", card)
         ai_data.setdefault("cards", [card])
         ai_data.setdefault("sign", sign)
         ai_data.setdefault("lang", lang)
-        ai_data.setdefault("comment_ritual", "🔮 Comenta 'HECHO ESTÁ' para sellar esta energía en tu vida ✨")
+        ai_data.setdefault("comment_ritual", f"🔮 Comenta 'HECHO ESTÁ' si sentiste este mensaje de {card} ✨")
         return ai_data
 
-    # Fallback maestro de élite: arquetipos diseñados para superar el millón de vistas
-    return build_viral_archetype(card, sign, lang)
+    return build_viral_archetype(card, sign, lang, content_type=content_type)
+
 
 def generate_zodiaco_script(lang: str = "es", sign: str = None) -> dict:
     card = random.choice(MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN)
-    return generate_tarot_script(lang=lang, card=card)
+    return generate_tarot_script(lang=lang, card=card, content_type="zodiaco")
+
 
 def generate_reflexion_script(lang: str = "es") -> dict:
     card = random.choice(MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN)
-    return generate_tarot_script(lang=lang, card=card)
+    return generate_tarot_script(lang=lang, card=card, content_type="reflexion")
+
 
 def generate_script(lang: str = "es", content_type: str = None, card: str = None, sign: str = None) -> dict:
-    """Función principal llamada por main.py para orquestar la generación viral"""
+    """Función principal llamada por main.py para orquestar la generación viral."""
     if content_type == "zodiaco":
         return generate_zodiaco_script(lang=lang, sign=sign)
     elif content_type == "reflexion":
         return generate_reflexion_script(lang=lang)
-    else:
-        return generate_tarot_script(lang=lang, card=card)
+    return generate_tarot_script(lang=lang, card=card, content_type=content_type)

@@ -1,175 +1,236 @@
 """
-🎙️ Generador de Voz y Subtítulos Dinámicos
-Usa gTTS (Google TTS) como proveedor principal — gratuito, estable, sin WebSocket.
-Genera subtítulos .srt estimados por duración del audio.
+🎙️ Generador de Voz Neural Humana y Subtítulos Sincronizados al Milisegundo
+Proveedor principal: Edge-TTS Neural (7.2.8+) con WordBoundary exacto.
+Respaldo automático: gTTS → espeak-ng.
 """
 
+import asyncio
 import os
 import re
-import wave
-import struct
 import subprocess
+import time
 from mutagen.mp3 import MP3
-from config import VOICE_CONFIG, TEMP_DIR
+from config import TEMP_DIR
 
 
-# ── Helper: duración de audio ─────────────────────────────────────────────────
+NEURAL_VOICES = {
+    "es": ["es-CO-SalomeNeural", "es-MX-DaliaNeural"],
+    "en": ["en-US-JennyNeural", "en-US-AriaNeural"],
+    "pt": ["pt-BR-FranciscaNeural"],
+    "fr": ["fr-FR-DeniseNeural"],
+    "it": ["it-IT-ElsaNeural"],
+    "de": ["de-DE-KatjaNeural"],
+}
+
 
 def get_audio_duration(audio_path: str) -> float:
     try:
         return float(MP3(audio_path).info.length)
     except Exception:
-        return 30.0
+        return 16.0
 
-
-# ── Generador de subtítulos estimados ────────────────────────────────────────
 
 def _srt_timecode(seconds: float) -> str:
     """Convierte segundos a formato SRT hh:mm:ss,mmm"""
-    ms = int((seconds % 1) * 1000)
+    seconds = max(0.0, seconds)
+    ms = int(round((seconds % 1) * 1000))
+    if ms >= 1000:
+        seconds += 1
+        ms = 0
     s = int(seconds) % 60
     m = int(seconds // 60) % 60
     h = int(seconds // 3600)
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def _generate_srt_from_audio(text: str, audio_path: str, srt_path: str):
-    """
-    Genera un .srt estimando el tiempo de cada grupo de palabras
-    según la duración total del audio. Sin depender de edge-tts.
-    """
-    total_duration = get_audio_duration(audio_path)
+def _build_srt_from_word_boundaries(word_events: list, srt_path: str, total_duration: float):
+    """Construye subtítulos estilo TikTok/Shorts agrupando 2-3 palabras sincronizadas exactamente."""
+    if not word_events:
+        return False
 
-    # Limpiar texto y dividir en palabras
+    GROUP_SIZE = 3
+    segments = []
+    for i in range(0, len(word_events), GROUP_SIZE):
+        chunk = word_events[i:i + GROUP_SIZE]
+        text = " ".join(w["text"] for w in chunk).strip().upper()
+        t_start = chunk[0]["start"]
+        # Extender hasta el inicio del siguiente bloque para evitar parpadeos
+        if i + GROUP_SIZE < len(word_events):
+            t_end = max(chunk[-1]["end"], word_events[i + GROUP_SIZE]["start"] - 0.02)
+        else:
+            t_end = max(chunk[-1]["end"], total_duration - 0.05)
+        if text and t_end > t_start:
+            segments.append((t_start, t_end, text))
+
+    if not segments:
+        return False
+
+    with open(srt_path, "w", encoding="utf-8") as f:
+        for idx, (t_start, t_end, text) in enumerate(segments, start=1):
+            f.write(f"{idx}\n")
+            f.write(f"{_srt_timecode(t_start)} --> {_srt_timecode(t_end)}\n")
+            f.write(f"{text}\n\n")
+
+    print(f"[SUBTITULOS SYNC] {len(segments)} bloques exactos -> {srt_path}")
+    return True
+
+
+def _generate_srt_from_audio(text: str, audio_path: str, srt_path: str):
+    """Fallback de subtítulos estimados proporcionalmente cuando no hay WordBoundary."""
+    total_duration = get_audio_duration(audio_path)
     clean_text = re.sub(r"[*_~`#]", "", text).strip()
     words = clean_text.split()
     if not words:
         open(srt_path, "w", encoding="utf-8").close()
         return
 
-    # Agrupar de 3 en 3 palabras por segmento (estilo Shorts/TikTok)
     GROUP_SIZE = 3
-    segments = []
-    for i in range(0, len(words), GROUP_SIZE):
-        segments.append(" ".join(words[i:i + GROUP_SIZE]))
-
+    segments = [" ".join(words[i:i + GROUP_SIZE]).upper() for i in range(0, len(words), GROUP_SIZE)]
     seg_duration = total_duration / len(segments)
 
     with open(srt_path, "w", encoding="utf-8") as f:
         for idx, seg in enumerate(segments, start=1):
-            t_start = idx * seg_duration - seg_duration
-            t_end   = idx * seg_duration - 0.05
+            t_start = (idx - 1) * seg_duration
+            t_end = idx * seg_duration - 0.03
             f.write(f"{idx}\n")
             f.write(f"{_srt_timecode(t_start)} --> {_srt_timecode(t_end)}\n")
             f.write(f"{seg}\n\n")
 
-    print(f"[SUBTITULOS] {len(segments)} segmentos → {srt_path}")
+    print(f"[SUBTITULOS] {len(segments)} segmentos -> {srt_path}")
 
 
-# ── Generador principal con reintentos ────────────────────────────────────────
+async def _edge_tts_async(text: str, voice: str, audio_path: str) -> list:
+    import edge_tts
 
-def _gtts_generate(text: str, lang_code: str, audio_path: str, retries: int = 3):
-    """Genera audio MP3 con gTTS con reintentos automáticos."""
+    comm = edge_tts.Communicate(
+        text=text,
+        voice=voice,
+        rate="+12%",
+        pitch="-2Hz",
+        boundary="WordBoundary",
+    )
+    word_events = []
+    with open(audio_path, "wb") as f:
+        async for chunk in comm.stream():
+            ctype = chunk.get("type")
+            if ctype == "audio":
+                f.write(chunk["data"])
+            elif ctype == "WordBoundary":
+                start_s = chunk.get("offset", 0) / 10_000_000.0
+                dur_s = chunk.get("duration", 0) / 10_000_000.0
+                word_text = (chunk.get("text") or "").strip()
+                if word_text:
+                    word_events.append({
+                        "start": start_s,
+                        "end": start_s + max(dur_s, 0.08),
+                        "text": word_text,
+                    })
+    return word_events
+
+
+def _edge_tts_generate(text: str, lang_code: str, audio_path: str, retries: int = 2) -> tuple:
+    """Genera audio neural con Edge-TTS y devuelve (ok, word_events)."""
+    voices = NEURAL_VOICES.get(lang_code, NEURAL_VOICES["es"])
+    for attempt in range(1, retries + 1):
+        voice = voices[(attempt - 1) % len(voices)]
+        try:
+            word_events = asyncio.run(_edge_tts_async(text, voice, audio_path))
+            if os.path.exists(audio_path) and os.path.getsize(audio_path) > 2000:
+                print(f"[VOZ NEURAL] Edge-TTS ({voice}) OK: {audio_path}")
+                return True, word_events
+        except Exception as e:
+            print(f"[VOZ NEURAL] Intento {attempt} ({voice}) falló: {e}")
+            if attempt < retries:
+                time.sleep(2)
+    return False, []
+
+
+def _gtts_generate(text: str, lang_code: str, audio_path: str, retries: int = 3) -> bool:
+    """Fallback secundario con gTTS."""
     from gtts import gTTS
-    import time
 
     for attempt in range(1, retries + 1):
         try:
             tts = gTTS(text=text, lang=lang_code, slow=False)
             tts.save(audio_path)
-            print(f"[VOZ] Audio generado con gTTS (intento {attempt}): {audio_path}")
+            print(f"[VOZ FALLBACK] Audio generado con gTTS (intento {attempt}): {audio_path}")
             return True
         except Exception as e:
-            print(f"[VOZ] Intento {attempt}/{retries} fallido: {e}")
+            print(f"[VOZ FALLBACK] gTTS intento {attempt}/{retries} falló: {e}")
             if attempt < retries:
                 time.sleep(3 * attempt)
     return False
 
 
-def _ffmpeg_tts_fallback(text: str, audio_path: str):
-    """
-    Fallback usando espeak-ng vía FFmpeg si gTTS también falla.
-    Solo disponible en Linux (GitHub Actions).
-    """
+def _ffmpeg_tts_fallback(text: str, audio_path: str) -> bool:
+    """Último fallback con espeak-ng en Linux."""
     try:
-        cmd = [
-            "espeak-ng", "-v", "es", "-s", "150",
-            "--ipa", "-q",
-            "-w", audio_path.replace(".mp3", ".wav"),
-            text[:500]
-        ]
-        res = subprocess.run(cmd, capture_output=True, timeout=30)
-        if res.returncode == 0:
-            # Convertir WAV a MP3
-            wav_path = audio_path.replace(".mp3", ".wav")
-            subprocess.run(
-                ["ffmpeg", "-y", "-i", wav_path, audio_path],
-                capture_output=True
-            )
-            print("[VOZ] Fallback espeak-ng activado.")
-            return True
+        wav_path = audio_path.replace(".mp3", ".wav")
+        res = subprocess.run(
+            ["espeak-ng", "-v", "es", "-s", "150", "-w", wav_path, text[:500]],
+            capture_output=True,
+            timeout=30,
+        )
+        if res.returncode == 0 and os.path.exists(wav_path):
+            subprocess.run(["ffmpeg", "-y", "-i", wav_path, audio_path], capture_output=True)
+            return os.path.exists(audio_path)
     except Exception as e:
         print(f"[VOZ] espeak fallback falló: {e}")
     return False
 
 
-# ── API pública ───────────────────────────────────────────────────────────────
+def _master_audio(audio_path: str, lang: str, output_dir: str, adjust_tempo: bool = False):
+    """Masterización cálida de estudio para altavoces móviles sin perder sincronía."""
+    try:
+        mastered_path = os.path.join(output_dir, f"narration_{lang}_master.mp3")
+        filter_chain = (
+            "atempo=1.15,bass=g=3:f=110,treble=g=2:f=3200,acompressor,volume=1.18"
+            if adjust_tempo
+            else "bass=g=3:f=110,treble=g=2:f=3200,acompressor,volume=1.18"
+        )
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-i", audio_path, "-filter:a", filter_chain, "-vn", mastered_path],
+            capture_output=True,
+            timeout=25,
+        )
+        if res.returncode == 0 and os.path.exists(mastered_path) and os.path.getsize(mastered_path) > 1000:
+            os.replace(mastered_path, audio_path)
+            print("[VOZ] Audio masterizado con ecualización oracular y compresión.")
+    except Exception as e:
+        print(f"[VOZ] Aviso masterizando audio: {e}")
+
 
 def generate_voice(text: str, lang: str = "es", output_dir: str = TEMP_DIR) -> tuple:
-    """
-    Genera (audio_mp3_path, srt_path).
-    Proveedor: gTTS (Google TTS) → fallback espeak-ng.
-    """
+    """Genera (audio_mp3_path, srt_path) priorizando voz neural Edge-TTS."""
     os.makedirs(output_dir, exist_ok=True)
-
-    # Código de idioma para gTTS (soporte global: es, en, pt, fr, it, de, etc.)
-    clean_lang = lang.lower().strip()
-    if clean_lang.startswith("es"):
-        gtts_lang = "es"
-    elif clean_lang.startswith("pt"):
-        gtts_lang = "pt"
-    elif clean_lang.startswith("fr"):
-        gtts_lang = "fr"
-    elif clean_lang.startswith("it"):
-        gtts_lang = "it"
-    elif clean_lang.startswith("de"):
-        gtts_lang = "de"
-    elif clean_lang.startswith("en"):
-        gtts_lang = "en"
-    else:
-        gtts_lang = clean_lang[:2]
+    clean_lang = lang.lower().strip()[:2]
+    lang_code = clean_lang if clean_lang in NEURAL_VOICES else "es"
 
     audio_path = os.path.join(output_dir, f"narration_{lang}.mp3")
-    srt_path   = os.path.join(output_dir, f"subtitles_{lang}.srt")
+    srt_path = os.path.join(output_dir, f"subtitles_{lang}.srt")
 
-    print(f"[VOZ] Generando locucion con gTTS (idioma: {gtts_lang})...")
+    clean_spoken = re.sub(r"[🔮✨⚠️🚨⚡️👁️⚖️💔🃏😱*_~`#]", "", text).strip()
 
-    ok = _gtts_generate(text, gtts_lang, audio_path)
+    print(f"[VOZ] Generando narración neural ({lang_code})...")
+    ok, word_events = _edge_tts_generate(clean_spoken, lang_code, audio_path)
+    used_neural = ok
+
+    if not ok:
+        print("[VOZ] Edge-TTS no disponible, usando gTTS...")
+        ok = _gtts_generate(clean_spoken, lang_code, audio_path)
+
     if not ok:
         print("[VOZ] gTTS falló, intentando espeak-ng...")
-        ok = _ffmpeg_tts_fallback(text, audio_path)
+        ok = _ffmpeg_tts_fallback(clean_spoken, audio_path)
 
     if not ok or not os.path.exists(audio_path):
         raise RuntimeError("[VOZ] No se pudo generar el audio. Todos los proveedores fallaron.")
 
-    # Masterización de audio para retención extrema (+1M Vistas):
-    # atempo=1.17: ritmo ágil y dinámico (cero aburrimiento)
-    # bass=g=4:f=110: resonancia cálida y oracular
-    # treble=g=2:f=3000: brillo y nitidez en altavoces de teléfonos móviles
-    # volume=1.2: volumen de alta presencia sin saturar
-    try:
-        fast_path = os.path.join(output_dir, f"narration_{lang}_fast.mp3")
-        cmd_speed = [
-            "ffmpeg", "-y", "-i", audio_path,
-            "-filter:a", "atempo=1.17,bass=g=4:f=110,treble=g=2:f=3000,volume=1.2",
-            "-vn", fast_path
-        ]
-        res = subprocess.run(cmd_speed, capture_output=True, timeout=20)
-        if res.returncode == 0 and os.path.exists(fast_path) and os.path.getsize(fast_path) > 1000:
-            os.replace(fast_path, audio_path)
-            print("[VOZ] Audio masterizado a 1.17x con calidez oracular y máxima presencia.")
-    except Exception as e:
-        print(f"[VOZ] Aviso masterizando audio: {e}")
+    _master_audio(audio_path, lang, output_dir, adjust_tempo=not used_neural)
+    total_dur = get_audio_duration(audio_path)
 
-    _generate_srt_from_audio(text, audio_path, srt_path)
+    if used_neural and _build_srt_from_word_boundaries(word_events, srt_path, total_dur):
+        return audio_path, srt_path
+
+    _generate_srt_from_audio(clean_spoken, audio_path, srt_path)
     return audio_path, srt_path

@@ -22,14 +22,16 @@ from video.assembler import assemble_dynamic_video, cleanup_temp_files
 def check_recent_upload_cooldown(min_minutes=45) -> bool:
     """
     Verifica si se ha subido un video recientemente para evitar publicaciones duplicadas
-    provocadas por retrasos en los crons de GitHub Actions.
+    provocadas por retrasos en los crons de GitHub Actions (cuesta solo 2 unidades de cuota).
     """
     try:
         from youtube.uploader import get_youtube_service
-        from datetime import datetime, timezone
+        from datetime import timezone
         yt = get_youtube_service()
-        search = yt.search().list(part='snippet', forMine=True, type='video', maxResults=1, order='date').execute()
-        items = search.get('items', [])
+        ch = yt.channels().list(part='contentDetails', mine=True).execute()
+        uploads_id = ch['items'][0]['contentDetails']['relatedPlaylists']['uploads']
+        pl = yt.playlistItems().list(part='snippet', playlistId=uploads_id, maxResults=1).execute()
+        items = pl.get('items', [])
         if items:
             pub_str = items[0]['snippet']['publishedAt'].replace('Z', '+00:00')
             pub_time = datetime.fromisoformat(pub_str)
@@ -38,7 +40,7 @@ def check_recent_upload_cooldown(min_minutes=45) -> bool:
             if diff_minutes < min_minutes:
                 print(f"🛑 [CANDADO ANTI-DUPLICADO] Se publicó un video hace solo {diff_minutes:.1f} minutos.")
                 print(f"   Último video: '{items[0]['snippet']['title']}'.")
-                print(f"   Saltando ejecución para proteger el canal de saturación.")
+                print("   Saltando ejecución para proteger el canal de saturación.")
                 return True
     except Exception as e:
         print(f"⚠️ [AVISO] No se pudo verificar cooldown de subida: {e}")
@@ -120,6 +122,9 @@ def run_pipeline_with_self_healing(language="es", content_type=None, card=None, 
         except Exception as e:
             print(f"\n⚠️ [ERROR EN INTENTO {attempt}]: {e}")
             cleanup_temp_files()
+            if "invalid_grant" in str(e):
+                print("❌ [CRÍTICO] Token OAuth de YouTube expirado o revocado (invalid_grant). Renueva el token con RENOVAR_CANAL.bat.")
+                raise e
             if attempt < max_attempts:
                 wait_time = 10 * attempt
                 print(f"⏳ Reintentando automáticamente en {wait_time}s con regeneración limpia...")
