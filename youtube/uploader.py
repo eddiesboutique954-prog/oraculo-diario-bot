@@ -17,7 +17,6 @@ from config import (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET,
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube",
-    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 
 TOKEN_FILE = os.path.join(os.path.dirname(__file__), "..", "youtube_token.json")
@@ -37,7 +36,7 @@ def get_youtube_service():
             token_uri      = "https://oauth2.googleapis.com/token",
             client_id      = YOUTUBE_CLIENT_ID or token_data.get("client_id"),
             client_secret  = YOUTUBE_CLIENT_SECRET or token_data.get("client_secret"),
-            scopes         = SCOPES
+            scopes         = token_data.get("scopes") or SCOPES
         )
 
     # Refrescar token si es necesario

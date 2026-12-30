@@ -300,31 +300,45 @@ def assemble_long_form_video(section_assets: list, script_data: dict,
 
     bg_16x9 = generate_cosmic_motion_loop(1280, 720, total_frames=60, fps=24)
 
-    print(f"[VIDEO LARGO 16:9] Renderizando {len(section_assets)} capítulos con fondo animado...")
+    print(f"[VIDEO LARGO 16:9] Renderizando {len(section_assets)} capítulos en modo bucle turbo...")
 
     for i, sec in enumerate(section_assets):
         dur = get_audio_duration_seconds(sec["audio_path"]) + 0.8
         chapters.append(f"{_format_chapter_ts(cursor)} {sec['label']}")
         cursor += dur
 
+        loop_clip = os.path.join(TEMP_DIR, f"long_loop_{i:02d}.mp4")
+        # 1) Renderizar un solo ciclo perfecto de 2.5s (60 cuadros) con fondo animado + levitación
+        cmd_loop = [
+            "ffmpeg", "-y",
+            "-i", bg_16x9,
+            "-loop", "1", "-framerate", "24", "-i", sec["scene_path"],
+            "-filter_complex", "[0:v]scale=1280:720,fps=24[bg];[1:v]scale=1280:720[fg];[bg][fg]overlay=x=0:y='6*sin(2*PI*t/2.5)':shortest=1[vid]",
+            "-map", "[vid]",
+            "-c:v", "libx264", "-preset", "fast",
+            "-pix_fmt", "yuv420p", "-crf", "20", "-g", "30",
+            "-t", "2.500",
+            loop_clip
+        ]
+        res_l = subprocess.run(cmd_loop, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if res_l.returncode != 0:
+            raise RuntimeError(f"Error creando loop capítulo {sec['id']}: {res_l.stderr.decode('utf-8', 'replace')[-300:]}")
+
         part_path = os.path.join(TEMP_DIR, f"long_part_{i:02d}.mp4")
-        # Fondo cósmico 16:9 en movimiento + cartas levitando suavemente
+        # 2) Extender al audio completo con stream-copy instantáneo (-c:v copy)
         cmd_part = [
             "ffmpeg", "-y",
-            "-stream_loop", "-1", "-i", bg_16x9,
-            "-loop", "1", "-framerate", "24", "-i", sec["scene_path"],
+            "-stream_loop", "-1", "-i", loop_clip,
             "-i", sec["audio_path"],
-            "-filter_complex", "[0:v]scale=1280:720,fps=24[bg];[1:v]scale=1280:720[fg];[bg][fg]overlay=x=0:y='6*sin(2*PI*t/4.0)'[vid]",
-            "-map", "[vid]", "-map", "2:a",
-            "-c:v", "libx264", "-preset", "ultrafast",
-            "-pix_fmt", "yuv420p", "-crf", "21",
+            "-map", "0:v", "-map", "1:a",
+            "-c:v", "copy",
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
             "-t", f"{dur:.3f}",
             part_path
         ]
         res = subprocess.run(cmd_part, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if res.returncode != 0:
-            raise RuntimeError(f"Error renderizando capítulo {sec['id']}: {res.stderr.decode('utf-8', 'replace')[-300:]}")
+            raise RuntimeError(f"Error ensamblando capítulo {sec['id']}: {res.stderr.decode('utf-8', 'replace')[-300:]}")
         part_files.append(part_path)
 
     concat_list_path = os.path.join(TEMP_DIR, "long_concat.txt")

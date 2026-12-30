@@ -74,7 +74,7 @@ def index():
             f"client_id={CLIENT_ID}&"
             f"redirect_uri={REDIRECT_URI}&"
             "response_type=code&"
-            "scope=https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl&"
+            "scope=https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube&"
             "access_type=offline&"
             "prompt=consent"
         )
@@ -99,7 +99,6 @@ def index():
             "scopes": [
                 "https://www.googleapis.com/auth/youtube.upload",
                 "https://www.googleapis.com/auth/youtube",
-                "https://www.googleapis.com/auth/youtube.force-ssl",
             ]
         }
         with open(TOKEN_FILE, "w", encoding="utf-8") as f:
