@@ -74,7 +74,7 @@ def index():
             f"client_id={CLIENT_ID}&"
             f"redirect_uri={REDIRECT_URI}&"
             "response_type=code&"
-            "scope=https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube&"
+            "scope=https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl&"
             "access_type=offline&"
             "prompt=consent"
         )
@@ -96,7 +96,11 @@ def index():
             "refresh_token": tokens.get("refresh_token"),
             "client_id": CLIENT_ID,
             "client_secret": CLIENT_SECRET,
-            "scopes": ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
+            "scopes": [
+                "https://www.googleapis.com/auth/youtube.upload",
+                "https://www.googleapis.com/auth/youtube",
+                "https://www.googleapis.com/auth/youtube.force-ssl",
+            ]
         }
         with open(TOKEN_FILE, "w", encoding="utf-8") as f:
             json.dump(token_data, f, indent=2)

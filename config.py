@@ -20,7 +20,7 @@ YOUTUBE_REFRESH_TOKEN= os.getenv("YOUTUBE_REFRESH_TOKEN", "")
 # ─────────────────────────────────────────
 #  📺 CONFIGURACIÓN DEL CANAL
 # ─────────────────────────────────────────
-CHANNEL_NAME = "Tarot Místico"          # Nombre de tu canal
+CHANNEL_NAME = "Oráculo Diario"          # Nombre oficial del canal
 ACTIVE_LANGUAGES = ["es", "en", "pt", "fr", "it", "de"]
 
 LANGUAGE_INFO = {

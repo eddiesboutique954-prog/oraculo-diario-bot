@@ -14,8 +14,11 @@ from config import (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET,
                     YOUTUBE_REFRESH_TOKEN, YOUTUBE_CONFIG, CHANNEL_NAME)
 
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
-          "https://www.googleapis.com/auth/youtube"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+]
 
 TOKEN_FILE = os.path.join(os.path.dirname(__file__), "..", "youtube_token.json")
 
@@ -75,34 +78,54 @@ def upload_video_to_youtube(video_path: str, thumbnail_path: str,
     Returns:
         dict con id del video y url
     """
-    lang        = script_data.get("lang", "es")
-    title       = script_data.get("title", "Lectura de Tarot")
-    description = script_data.get("description", "")
-    tags_custom = script_data.get("tags", [])
-    tags_base   = YOUTUBE_CONFIG["tags"][lang]
-    all_tags    = list(set(tags_custom + tags_base))[:500]  # máx 500 tags
+    lang         = script_data.get("lang", "es")
+    title        = script_data.get("title", "Lectura de Tarot")
+    description  = script_data.get("description", "")
+    video_format = script_data.get("format", "short")
+    is_long      = (video_format == "long")
+    chapters_txt = script_data.get("chapters_text", "")
+    tags_custom  = script_data.get("tags", [])
+    tags_base    = YOUTUBE_CONFIG["tags"][lang]
+    if is_long:
+        tags_base = [t for t in tags_base if t.lower() not in ("shorts", "reels")]
+    all_tags     = list(dict.fromkeys(tags_custom + tags_base))[:30]
 
-    # Garantizar que el título tenga el hashtag #shorts para indexación inmediata en el carrusel de Shorts
     clean_title = title.strip()
-    if "#shorts" not in clean_title.lower():
-        clean_title = f"{clean_title[:85]} #shorts"
+    if is_long:
+        clean_title = clean_title.replace("#shorts", "").replace("#Shorts", "").strip()
+        chapters_block = f"\n⏱️ CAPÍTULOS DE TU LECTURA:\n{chapters_txt}\n" if chapters_txt else ""
+        full_description = f"""🔮 {clean_title}
+{description}
+{chapters_block}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+✨ {CHANNEL_NAME} — Lecturas Completas y Guía Espiritual
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-    # Descripción enriquecida con #shorts en la primera línea
-    full_description = f"""#shorts #tarot #tarotdiario #espiritualidad
+📌 Elige tu opción con calma y comenta qué carta resonó contigo hoy.
+🔔 Suscríbete y activa la campanita para recibir la lectura completa diaria.
+
+#tarot #tarotinteractivo #eligeunacarta #lecturadetarot #horoscopo #tarothoy #oraculodiario #espiritualidad
+"""
+        print(f"\n📤 Subiendo Video Largo 16:9 a YouTube: {clean_title}")
+    else:
+        if "#shorts" not in clean_title.lower():
+            clean_title = f"{clean_title[:85]} #shorts"
+
+        full_description = f"""#shorts #tarot #tarotdiario #espiritualidad
 {description}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 🔮 {CHANNEL_NAME} — Guía Espiritual y Mensajes del Universo
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+🎥 ¿Quieres la lectura completa de 3 opciones? Entra al canal para ver los videos largos diarios.
 📌 Suscríbete para tu lectura diaria: no te pierdas los mensajes que el destino tiene para ti.
 🔔 Activa la campanita para recibir cada revelación a tiempo.
 ✨ Deja tu comentario en este video para conectar con esta energía.
 
 #tarot #tarotcolombia #esoterismo #espiritualidad #tarotdiario #arcanos #mensajedeluniverso #oraculo #shorts
 """
-
-    print(f"\n📤 Subiendo Short a YouTube: {clean_title}")
+        print(f"\n📤 Subiendo Short a YouTube: {clean_title}")
 
     youtube = get_youtube_service()
 
@@ -140,9 +163,24 @@ def upload_video_to_youtube(video_path: str, thumbnail_path: str,
             progress = int(status.progress() * 100)
             print(f"   ⬆️  Subiendo... {progress}%", end="\r")
 
-    video_id  = response["id"]
-    video_url = f"https://www.youtube.com/shorts/{video_id}"
-    print(f"   ✅ Short publicado en feed móvil: {video_url}")
+    video_id = response["id"]
+    video_url = (
+        f"https://www.youtube.com/watch?v={video_id}"
+        if is_long
+        else f"https://www.youtube.com/shorts/{video_id}"
+    )
+    print(f"   ✅ Video publicado en YouTube: {video_url}")
+
+    # Subir miniatura personalizada en videos largos 16:9 (esencial para Browse/Suggested CTR)
+    if is_long and thumbnail_path and os.path.exists(thumbnail_path):
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(thumbnail_path, mimetype="image/jpeg"),
+            ).execute()
+            print("   🖼️ Miniatura personalizada 1280x720 cargada exitosamente.")
+        except Exception as e:
+            print(f"   ⚠️ Aviso subiendo miniatura personalizada: {e}")
 
     # Publicar automáticamente el primer comentario para disparar el algoritmo de comentarios masivos
     comment_text = script_data.get("comment_ritual") or (

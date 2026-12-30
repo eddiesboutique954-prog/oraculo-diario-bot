@@ -1,14 +1,12 @@
-name: 🔮 Tarot Bot — 5 Videos Diarios (Resiliente y Auto-Recuperable)
+name: 🔮 Oráculo Diario — 3 Shorts Virales + 1 Lectura Larga (Monetización)
 
 on:
   schedule:
-    # 5 Horarios Estratégicos diarios (Colombia UTC-5)
-    # Minutos desplazados (15, 20, 25, etc.) para máxima puntualidad y evitar caídas en GitHub
-    - cron: '30 12 * * *'   # 1) 7:30 AM Colombia — Despertar y Mensaje del Día
-    - cron: '05 16 * * *'   # 2) 11:05 AM Colombia — Señal del Universo e Intuición
-    - cron: '20 19 * * *'   # 3) 2:20 PM Colombia — Zodíaco y Advertencia Astral
-    - cron: '15 23 * * *'   # 4) 6:15 PM Colombia — Karma y Justicia Divina
-    - cron: '45 2 * * *'    # 5) 9:45 PM Colombia — Persona Especial e Iniciales (Pico Nocturno)
+    # 4 Horarios Estratégicos diarios (Colombia UTC-5) — Sin canibalización de Shorts + Horas de Reproducción
+    - cron: '30 12 * * *'   # 1) 7:30 AM CO  — Short Viral #1 (Señal del Día)
+    - cron: '20 17 * * *'   # 2) 12:20 PM CO — VIDEO LARGO 16:9 (8-10 min Elige una Carta -> 4,000 Horas!)
+    - cron: '15 22 * * *'   # 3) 5:15 PM CO  — Short Viral #2 (Zodíaco / Advertencia)
+    - cron: '45 2 * * *'    # 4) 9:45 PM CO  — Short Viral #3 (Iniciales / Karma Nocturno)
   workflow_dispatch:
     inputs:
       lang:
@@ -19,6 +17,10 @@ on:
         description: 'Tipo de contenido (tarot / zodiaco / reflexion)'
         required: false
         default: ''
+      video_format:
+        description: 'Formato (short / long)'
+        required: false
+        default: 'short'
 
 jobs:
   publish:
@@ -35,10 +37,8 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: 📦 Instalar dependencias del sistema y FFmpeg + espeak-ng
+      - name: 📦 Verificar FFmpeg
         run: |
-          # FFmpeg ya viene preinstalado en ubuntu-latest de GitHub Actions
-          # espeak-ng es opcional (fallback secundario), no bloqueante
           if ! command -v ffmpeg &> /dev/null; then
             sudo apt-get update -qq || true
             sudo apt-get install -y --no-install-recommends ffmpeg || true
@@ -59,27 +59,34 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           PYTHONIOENCODING: utf-8
         run: |
-          # Determinar tipo de contenido rotando según los 5 horarios diarios
           HOUR=$(date +%H)
-          if [ "$HOUR" = "12" ]; then TYPE="tarot";
-          elif [ "$HOUR" = "16" ]; then TYPE="reflexion";
-          elif [ "$HOUR" = "19" ]; then TYPE="zodiaco";
-          elif [ "$HOUR" = "23" ]; then TYPE="tarot";
-          elif [ "$HOUR" = "02" ]; then TYPE="zodiaco";
-          else TYPE="tarot"; fi
+          FMT="short"
+          if [ "$HOUR" = "12" ]; then
+            TYPE="reflexion"
+          elif [ "$HOUR" = "17" ]; then
+            TYPE="tarot"
+            FMT="long"
+          elif [ "$HOUR" = "22" ]; then
+            TYPE="zodiaco"
+          elif [ "$HOUR" = "02" ]; then
+            TYPE="tarot"
+          else
+            TYPE="tarot"
+          fi
 
           LANG="${{ github.event.inputs.lang || 'es' }}"
           CTYPE="${{ github.event.inputs.content_type }}"
           if [ -z "$CTYPE" ]; then CTYPE="$TYPE"; fi
 
-          FORCE_FLAG=""
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            FMT="${{ github.event.inputs.video_format || 'short' }}"
             FORCE_FLAG="--force"
+          else
+            FORCE_FLAG=""
           fi
 
-          echo "🕐 Hora UTC: $HOUR | Tipo: $CTYPE | Idioma: $LANG | Force: $FORCE_FLAG"
+          echo "🕐 Hora UTC: $HOUR | Formato: $FMT | Tipo: $CTYPE | Idioma: $LANG | Force: $FORCE_FLAG"
 
-          # Bucle de reintentos inteligente: hasta 3 intentos antes de abortar
           MAX_RETRIES=3
           RETRY_COUNT=0
           SUCCESS=0
@@ -89,13 +96,13 @@ jobs:
             echo "----------------------------------------------------"
             echo "🚀 Ejecutando intento $RETRY_COUNT de $MAX_RETRIES..."
             echo "----------------------------------------------------"
-            
-            if python main.py --lang "$LANG" --type "$CTYPE" --upload $FORCE_FLAG; then
+
+            if python main.py --lang "$LANG" --type "$CTYPE" --format "$FMT" --upload $FORCE_FLAG; then
               echo "✅ Publicación completada con éxito en el intento $RETRY_COUNT!"
               SUCCESS=1
               break
             else
-              echo "⚠️ Falló el intento $RETRY_COUNT. Esperando 20 segundos para reintentar con auto-recuperación..."
+              echo "⚠️ Falló el intento $RETRY_COUNT. Esperando 20 segundos para reintentar..."
               sleep 20
             fi
           done

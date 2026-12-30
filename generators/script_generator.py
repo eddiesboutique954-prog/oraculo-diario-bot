@@ -91,7 +91,7 @@ def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    "max_tokens": 700,
+                    "max_tokens": 1300,
                     "temperature": 0.9,
                 },
                 timeout=22,
@@ -263,8 +263,11 @@ def build_viral_archetype(card: str, sign: str = None, lang: str = "es",
     else:
         selected = random.choice(archetypes)
 
+    arcana_pool = [c for c in (MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN) if c != card]
+    confirm_card = random.choice(arcana_pool)
     selected["card"] = card
-    selected["cards"] = [card]
+    selected["confirm_card"] = confirm_card
+    selected["cards"] = [card, confirm_card]
     selected["sign"] = sign
     selected["lang"] = lang
     return selected
@@ -272,8 +275,10 @@ def build_viral_archetype(card: str, sign: str = None, lang: str = "es",
 
 def generate_tarot_script(lang: str = "es", card: str = None, situacion: str = None,
                           content_type: str = None) -> dict:
+    arcana_list = MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN
     if not card:
-        card = random.choice(MAJOR_ARCANA_ES if lang == "es" else MAJOR_ARCANA_EN)
+        card = random.choice(arcana_list)
+    confirm_card = random.choice([c for c in arcana_list if c != card])
     sign = random.choice(ZODIAC_SIGNS_ES if lang == "es" else ZODIAC_SIGNS_EN)
     iniciales = random.choice(LETRAS_INICIALES_POOL)
 
@@ -315,7 +320,8 @@ Responde SOLO en JSON:
     if ai_data and 30 <= len(words) <= 55 and ai_data.get("title"):
         ai_data.setdefault("content_type", content_type or "tarot")
         ai_data.setdefault("card", card)
-        ai_data.setdefault("cards", [card])
+        ai_data.setdefault("confirm_card", confirm_card)
+        ai_data.setdefault("cards", [card, confirm_card])
         ai_data.setdefault("sign", sign)
         ai_data.setdefault("lang", lang)
         ai_data.setdefault("comment_ritual", f"🔮 Comenta 'HECHO ESTÁ' si sentiste este mensaje de {card} ✨")
@@ -334,8 +340,126 @@ def generate_reflexion_script(lang: str = "es") -> dict:
     return generate_tarot_script(lang=lang, card=card, content_type="reflexion")
 
 
-def generate_script(lang: str = "es", content_type: str = None, card: str = None, sign: str = None) -> dict:
-    """Función principal llamada por main.py para orquestar la generación viral."""
+def _build_pile_fallback(option_num: int, card_main: str, card_advice: str,
+                         theme_focus: str, sign_pair: str) -> str:
+    """Guion profundo de ~340 palabras por pila para garantizar 8-10 minutos de duración total."""
+    return (
+        f"Bienvenido a la Opción {option_num}, guiada por el arcano {card_main} junto a la energía de {card_advice}. "
+        f"Si tu intuición te trajo hasta esta carta, respira profundo porque este mensaje no llega por azar y toca directamente {theme_focus}. "
+        f"En este momento, la presencia de {card_main} indica que llevas semanas cargando dudas silenciosas sobre alguien cuya actitud cambió sin darte una explicación clara. "
+        f"Has sentido que das demasiado mientras del otro lado hay silencios largos, respuestas frías o una distancia que no coincide con lo que antes te prometieron. "
+        f"Sin embargo, las cartas revelan algo que no estás viendo en la superficie: esa persona atraviesa una lucha interna fuerte entre su orgullo y la necesidad real de volver a hablarte. "
+        f"Cuando cae en silencio por la noche, revisa conversaciones antiguas, recuerda momentos específicos contigo y siente el peso exacto de tu ausencia. "
+        f"La carta de {card_main} anuncia un punto de quiebre inevitable dentro de los próximos días. "
+        f"Una coincidencia inesperada, un mensaje breve o una noticia a través de alguien cercano —especialmente bajo influencia de {sign_pair}— romperá ese estancamiento. "
+        f"No forces la conversación ni persigas respuestas antes de tiempo, porque el movimiento más poderoso ahora ocurre cuando tú recuperas tu calma y tu valor propio. "
+        f"Por su parte, {card_advice} como carta de confirmación te pide cerrar la puerta a las culpas que no te corresponden y proteger tu paz mental. "
+        f"Si elegiste esta Opción {option_num}, estás entrando en un ciclo donde la verdad sale a la luz sin que tengas que desgastarte buscando pruebas. "
+        f"Lo que se fue por confusión o por interferencia de terceras personas comienza a ordenarse a tu favor, devolviéndote claridad, respeto y estabilidad emocional. "
+        f"Permite que los próximos días te sorprendan con señales concretas: una llamada inesperada, un mensaje que aclara viejas dudas o la calma definitiva de saber exactamente dónde estás parado. "
+        f"Confía en el ritmo del destino y no retrocedas hacia lo que ya te demostró que no te valoraba. "
+        f"Para sellar la energía de la Opción {option_num}, escribe en los comentarios la palabra CONFIRMO {option_num} o la inicial de tu persona especial."
+    )
+
+
+def generate_long_form_script(lang: str = "es", content_type: str = None) -> dict:
+    """Genera lectura interactiva larga (3 Opciones / 8-10 minutos) para horas de reproducción y monetización."""
+    selected_cards = random.sample(MAJOR_ARCANA_ES, 6)
+    signs_sample = random.sample(ZODIAC_SIGNS_ES, 6)
+
+    themes = [
+        "ELIGE UNA CARTA 🔮 ¿Qué siente por ti hoy y qué pasará en los próximos 7 días?",
+        "TAROT INTERACTIVO 🕯️ El mensaje urgente que esa persona calla y lo que viene para ti",
+        "ELIGE UNA OPCIÓN ✨ Verdades ocultas, regreso inesperado y justicia en tu destino",
+        "LECTURA COMPLETA DE TAROT 👁️ ¿Te piensa, volverá o llega alguien nuevo a tu vida?",
+    ]
+    title = random.choice(themes)
+
+    intro_text = (
+        "Bienvenido a tu lectura interactiva completa en Oráculo Diario. "
+        "Hoy las cartas se abren para responder qué está ocurriendo realmente en silencio, qué siente esa persona en este instante y cuál será el giro que viene para tu vida en los próximos días. "
+        "Tómate cinco segundos para respirar profundo, cerrar los ojos por un momento y pensar en esa situación o en esa persona que ocupa tu mente. "
+        "Frente a ti tienes tres cartas principales: Opción Uno con "
+        f"{selected_cards[0]}, Opción Dos con {selected_cards[2]}, y Opción Tres con {selected_cards[4]}. "
+        "Elige con tu primera corazonada, la que más llame tu atención sin dudarlo. En la descripción tienes los capítulos exactos para ir directo a tu elección, aunque escuchar el mensaje completo puede darte piezas clave que necesitas hoy. Comencemos."
+    )
+
+    pile_specs = [
+        (1, selected_cards[0], selected_cards[1], "el silencio reciente de tu persona especial", f"{signs_sample[0]} o {signs_sample[1]}"),
+        (2, selected_cards[2], selected_cards[3], "una decisión importante en el amor y tu camino", f"{signs_sample[2]} o {signs_sample[3]}"),
+        (3, selected_cards[4], selected_cards[5], "la verdad oculta y el cambio de ciclo que esperas", f"{signs_sample[4]} o {signs_sample[5]}"),
+    ]
+
+    sections = [{
+        "id": "intro",
+        "label": "Introducción y Elección de Cartas",
+        "cards": [selected_cards[0], selected_cards[2], selected_cards[4]],
+        "text": intro_text,
+    }]
+
+    for num, c_main, c_adv, focus, sign_pair in pile_specs:
+        system = (
+            "Eres un tarotista profesional en YouTube creando lecturas largas relajantes e inmersivas. "
+            "Escribe en español cercano, profundo, emotivo y directo al oyente (tú). "
+            "PROHIBIDO mencionar WhatsApp, precios, dólares o ventas. Devuelve SOLO texto hablado fluido, sin encabezados ni markdown."
+        )
+        user = (
+            f"Redacta la lectura completa de la OPCIÓN {num} (entre 400 y 450 palabras habladas continuas).\n"
+            f"Carta principal: {c_main}\nCarta de consejo: {c_adv}\nEnfoque: {focus}\nSignos afines: {sign_pair}\n"
+            "Estructura natural hablada:\n"
+            "1. Saluda a quienes eligieron la Opción " + str(num) + " y describe su momento emocional actual para conectar de inmediato.\n"
+            "2. Explica qué revela " + c_main + " sobre lo que la otra persona piensa, calla o planea hacer pronto.\n"
+            "3. Explica el consejo de " + c_adv + " y qué señal o giro concreto ocurre en los próximos 7 días.\n"
+            "4. Termina invitando a comentar una frase corta de afirmación para sellar la Opción " + str(num) + "."
+        )
+        ai_text = _call_openrouter(system, user)
+        clean_ai = re.sub(r"[*_#>`]", "", ai_text).strip() if ai_text else ""
+        if clean_ai and len(clean_ai.split()) >= 320 and not any(t in clean_ai.lower() for t in BANNED_SPAM_TERMS):
+            pile_text = clean_ai
+        else:
+            pile_text = _build_pile_fallback(num, c_main, c_adv, focus, sign_pair)
+
+        sections.append({
+            "id": f"opcion_{num}",
+            "label": f"Opción {num}: {c_main} y {c_adv}",
+            "cards": [c_main, c_adv],
+            "text": pile_text,
+        })
+
+    outro_text = (
+        "Si este mensaje resonó con tu momento actual, suscríbete a Oráculo Diario y activa la campanita para no perderte las lecturas completas de cada día. "
+        "Deja en los comentarios el número de tu opción junto a la palabra HECHO ESTÁ para fortalecer tu intención. Que la claridad y la paz te acompañen hoy."
+    )
+    sections.append({
+        "id": "outro",
+        "label": "Cierre y Sellado de Energía",
+        "cards": [selected_cards[0], selected_cards[2], selected_cards[4]],
+        "text": outro_text,
+    })
+
+    return {
+        "format": "long",
+        "content_type": content_type or "tarot",
+        "title": title,
+        "hook": "ELIGE UNA CARTA",
+        "card": selected_cards[0],
+        "cards": selected_cards,
+        "sections": sections,
+        "lang": lang,
+        "comment_ritual": "🔮 ¿Qué opción elegiste? Comenta 'OPCIÓN 1', 'OPCIÓN 2' u 'OPCIÓN 3' junto a 'HECHO ESTÁ' ✨",
+        "tags": [
+            "tarot interactivo", "elige una carta", "lectura de tarot",
+            "tarot hoy", "tarot amor", "oraculo diario", "horoscopo hoy",
+            "tarot completo", "predicciones tarot"
+        ],
+    }
+
+
+def generate_script(lang: str = "es", content_type: str = None, card: str = None,
+                    sign: str = None, video_format: str = "short") -> dict:
+    """Función principal llamada por main.py para orquestar Shorts o Videos Largos."""
+    if video_format == "long":
+        return generate_long_form_script(lang=lang, content_type=content_type)
     if content_type == "zodiaco":
         return generate_zodiaco_script(lang=lang, sign=sign)
     elif content_type == "reflexion":

@@ -1,112 +1,142 @@
 """
-✨ Generador de Bucles Cinemáticos y Místicos (Motion Backgrounds)
-Crea bucles fluidos de partículas flotantes, niebla cósmica y estrellas
-con movimiento continuo de 60 cuadros a 30 fps (2 segundos en loop perfecto).
-Ligero, 100% nativo en Python con Pillow y FFmpeg, sin costos.
+✨ Generador de Fondos Cósmicos Volumétricos de Nivel Cinematográfico (9:16 y 16:9)
+Usa NumPy + GaussianBlur para nebulosas suaves reales (cero óvalos duros) y
+partículas bokeh doradas/estelares en bucle perfecto de 60 cuadros a 30 fps.
 """
 
-import os
 import math
+import os
 import random
 import subprocess
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from config import ASSETS_DIR, TEMP_DIR
 
-LOOP_PATH = os.path.join(ASSETS_DIR, "cosmic_motion_loop.mp4")
+LOOP_VERTICAL_PATH = os.path.join(ASSETS_DIR, "cosmic_motion_v2.mp4")
+LOOP_HORIZONTAL_PATH = os.path.join(ASSETS_DIR, "cosmic_motion_16x9.mp4")
 
-def generate_cosmic_motion_loop(width: int = 1080, height: int = 1920,
-                                total_frames: int = 60, fps: int = 30) -> str:
-    """Genera un video en bucle de partículas y nebulosa pulsante 3D"""
-    if os.path.exists(LOOP_PATH) and os.path.getsize(LOOP_PATH) > 50000:
-        return LOOP_PATH
 
-    print("[MOTION] Creando bucle cósmico de partículas en movimiento...")
-    frames_dir = os.path.join(TEMP_DIR, "motion_frames")
+def _build_nebula_base(width: int, height: int, seed: int = 77) -> Image.Image:
+    """Crea una nebulosa cósmica suave sin bordes duros usando mallas NumPy + blur."""
+    rng = np.random.default_rng(seed)
+    # Trabajar a baja resolución para difuminado rápido y gradiente ultra sedoso
+    sw, sh = max(160, width // 6), max(160, height // 6)
+    y_grid, x_grid = np.mgrid[0:sh, 0:sw].astype(np.float32)
+    nx = (x_grid - sw * 0.5) / (sw * 0.5)
+    ny = (y_grid - sh * 0.48) / (sh * 0.5)
+    dist = np.sqrt(nx * nx + ny * ny)
+
+    # Nubes orgánicas suaves
+    wave1 = np.sin(nx * 2.3 + ny * 1.7) * 0.5 + 0.5
+    wave2 = np.cos(nx * 1.5 - ny * 2.6 + 0.8) * 0.5 + 0.5
+    core_glow = np.exp(-dist * dist * 1.45)
+    outer_vignette = np.clip(1.15 - dist * 0.65, 0.15, 1.0)
+
+    r = np.clip((7 + 44 * core_glow * wave1 + 18 * wave2) * outer_vignette, 0, 255)
+    g = np.clip((3 + 12 * core_glow * wave2 + 6 * wave1) * outer_vignette, 0, 255)
+    b = np.clip((18 + 78 * core_glow + 32 * wave1) * outer_vignette, 0, 255)
+
+    # Sutil toque dorado cálido en el centro donde flota la carta
+    gold_spot = np.exp(-((nx * 1.1) ** 2 + (ny * 1.2) ** 2) * 3.2)
+    r = np.clip(r + 38 * gold_spot, 0, 255)
+    g = np.clip(g + 22 * gold_spot, 0, 255)
+    b = np.clip(b + 8 * gold_spot, 0, 255)
+
+    # Micro ruido para evitar banding en compresión H.264
+    noise = rng.normal(0, 1.2, (sh, sw))
+    arr = np.stack([
+        np.clip(r + noise, 0, 255),
+        np.clip(g + noise, 0, 255),
+        np.clip(b + noise, 0, 255),
+    ], axis=-1).astype(np.uint8)
+
+    base = Image.fromarray(arr, mode="RGB").resize((width, height), Image.BICUBIC)
+    return base.filter(ImageFilter.GaussianBlur(radius=18))
+
+
+def _render_cosmic_loop(out_path: str, width: int, height: int,
+                        total_frames: int = 60, fps: int = 30) -> str:
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 80000:
+        return out_path
+
+    print(f"[MOTION] Renderizando nebulosa cinematográfica {width}x{height}...")
+    frames_dir = os.path.join(TEMP_DIR, f"motion_{width}x{height}")
     os.makedirs(frames_dir, exist_ok=True)
 
-    # Generar 150 partículas con trayectorias orbitales en loop
+    base_nebula = _build_nebula_base(width, height)
+
     random.seed(42)
     particles = []
-    for _ in range(160):
+    count = 130 if width < height else 110
+    for _ in range(count):
         particles.append({
-            "base_x": random.randint(50, width - 50),
-            "base_y": random.randint(50, height - 50),
-            "speed": random.uniform(0.8, 2.5),
-            "radius": random.uniform(80, 220),
+            "base_x": random.randint(30, width - 30),
+            "base_y": random.randint(30, height - 30),
+            "speed": random.choice([1, 1, 2]),
+            "radius": random.uniform(35, 130),
             "phase": random.uniform(0, 2 * math.pi),
-            "size": random.choices([2, 3, 4, 6], weights=[50, 30, 15, 5])[0],
+            "size": random.choices([2, 3, 5, 8], weights=[48, 30, 16, 6])[0],
             "color": random.choice([
-                (255, 215, 0),   # Dorado
-                (220, 150, 255), # Púrpura místico
-                (180, 230, 255), # Azul celestial
-                (255, 255, 255), # Blanco estelar
-            ])
+                (255, 220, 110),
+                (215, 165, 255),
+                (170, 225, 255),
+                (255, 245, 220),
+            ]),
         })
-
-    cx, cy = width // 2, height // 2
 
     for frame_idx in range(total_frames):
         t = frame_idx / total_frames
         angle = t * 2 * math.pi
 
-        img = Image.new("RGB", (width, height), (6, 3, 14))
-        draw = ImageDraw.Draw(img)
+        # Respiración luminosa sutil de la nebulosa
+        pulse = 1.0 + 0.08 * math.sin(angle)
+        frame = base_nebula.copy()
+        if abs(pulse - 1.0) > 0.01:
+            arr = np.clip(np.asarray(frame, dtype=np.float32) * pulse, 0, 255).astype(np.uint8)
+            frame = Image.fromarray(arr, mode="RGB")
 
-        # 1. Nebulosa de fondo suave que respira (pulso cósmico)
-        pulse = 0.5 + 0.5 * math.sin(angle)
-        for r_step in range(12, 0, -1):
-            rad_w = int(cx * (0.8 + 0.3 * pulse) * (r_step / 12))
-            rad_h = int(cy * (0.8 + 0.3 * pulse) * (r_step / 12))
-            alpha_col = (
-                int(25 + 15 * pulse * (1 - r_step / 12)),
-                int(8 + 5 * (1 - r_step / 12)),
-                int(50 + 35 * pulse * (1 - r_step / 12))
-            )
-            draw.ellipse([cx - rad_w, cy - rad_h, cx + rad_w, cy + rad_h], fill=alpha_col)
+        bokeh_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        bdraw = ImageDraw.Draw(bokeh_layer)
 
-        # 2. Partículas orbitando en profundidad 3D
         for p in particles:
-            orbit_angle = p["phase"] + angle * p["speed"]
-            # Movimiento en elipse para dar sensación de volumen tridimensional
-            px = int(p["base_x"] + p["radius"] * math.cos(orbit_angle))
-            py = int(p["base_y"] + (p["radius"] * 0.4) * math.sin(orbit_angle) - (t * 80))
-            
-            # Repetición toroidal suave en eje Y
-            py = py % height
+            orbit = p["phase"] + angle * p["speed"]
+            px = int((p["base_x"] + p["radius"] * math.cos(orbit)) % width)
+            py = int((p["base_y"] + (p["radius"] * 0.45) * math.sin(orbit)) % height)
             sz = p["size"]
-            
-            # Brillo pulsante por partícula
-            alpha_f = 0.6 + 0.4 * math.sin(orbit_angle)
-            c = tuple(int(val * alpha_f) for val in p["color"])
-            
-            draw.ellipse([px - sz, py - sz, px + sz, py + sz], fill=c)
-            if sz >= 4:
-                # Destello en cruz para las partículas grandes
-                draw.line([(px - sz * 2, py), (px + sz * 2, py)], fill=c, width=1)
-                draw.line([(px, py - sz * 2), (px, py + sz * 2)], fill=c, width=1)
+            alpha = int(110 + 125 * (0.5 + 0.5 * math.sin(orbit * 2)))
+            col = (*p["color"], alpha)
+            bdraw.ellipse([px - sz, py - sz, px + sz, py + sz], fill=col)
+            if sz >= 5:
+                soft_col = (*p["color"], alpha // 3)
+                bdraw.ellipse([px - sz * 2, py - sz * 2, px + sz * 2, py + sz * 2], fill=soft_col)
 
-        frame_file = os.path.join(frames_dir, f"frame_{frame_idx:04d}.png")
-        img.save(frame_file)
+        composed = Image.alpha_composite(frame.convert("RGBA"), bokeh_layer).convert("RGB")
+        composed.save(os.path.join(frames_dir, f"frame_{frame_idx:04d}.png"))
 
-    # Compilar los frames en video MP4 reproducible en bucle
     cmd = [
         "ffmpeg", "-y",
         "-framerate", str(fps),
         "-i", os.path.join(frames_dir, "frame_%04d.png"),
-        "-c:v", "libx264",
-        "-pix_fmt", "yuv420p",
-        "-crf", "18",
-        "-preset", "fast",
-        LOOP_PATH
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "fast",
+        out_path,
     ]
-    subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        raise RuntimeError(f"Error generando loop cósmico: {res.stderr.decode('utf-8', 'replace')[-300:]}")
 
-    # Limpiar frames temporales
     for f in os.listdir(frames_dir):
         try:
             os.remove(os.path.join(frames_dir, f))
-        except:
+        except Exception:
             pass
 
-    print(f"[MOTION] Bucle cósmico listo: {LOOP_PATH}")
-    return LOOP_PATH
+    print(f"[MOTION] Bucle cinematográfico listo: {out_path}")
+    return out_path
+
+
+def generate_cosmic_motion_loop(width: int = 1080, height: int = 1920,
+                                total_frames: int = 60, fps: int = 30) -> str:
+    """Devuelve el bucle cósmico vertical (9:16) o horizontal (16:9)."""
+    if width > height:
+        return _render_cosmic_loop(LOOP_HORIZONTAL_PATH, width, height, total_frames=60, fps=24)
+    return _render_cosmic_loop(LOOP_VERTICAL_PATH, width, height, total_frames=total_frames, fps=fps)

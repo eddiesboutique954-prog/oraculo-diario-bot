@@ -6,6 +6,7 @@ Respaldo automático: gTTS → espeak-ng.
 
 import asyncio
 import os
+import random
 import re
 import subprocess
 import time
@@ -14,7 +15,7 @@ from config import TEMP_DIR
 
 
 NEURAL_VOICES = {
-    "es": ["es-CO-SalomeNeural", "es-MX-DaliaNeural"],
+    "es": ["es-CO-SalomeNeural", "es-MX-DaliaNeural", "es-AR-ElenaNeural"],
     "en": ["en-US-JennyNeural", "en-US-AriaNeural"],
     "pt": ["pt-BR-FranciscaNeural"],
     "fr": ["fr-FR-DeniseNeural"],
@@ -99,13 +100,13 @@ def _generate_srt_from_audio(text: str, audio_path: str, srt_path: str):
     print(f"[SUBTITULOS] {len(segments)} segmentos -> {srt_path}")
 
 
-async def _edge_tts_async(text: str, voice: str, audio_path: str) -> list:
+async def _edge_tts_async(text: str, voice: str, audio_path: str, rate: str = "+12%") -> list:
     import edge_tts
 
     comm = edge_tts.Communicate(
         text=text,
         voice=voice,
-        rate="+12%",
+        rate=rate,
         pitch="-2Hz",
         boundary="WordBoundary",
     )
@@ -128,13 +129,21 @@ async def _edge_tts_async(text: str, voice: str, audio_path: str) -> list:
     return word_events
 
 
-def _edge_tts_generate(text: str, lang_code: str, audio_path: str, retries: int = 2) -> tuple:
-    """Genera audio neural con Edge-TTS y devuelve (ok, word_events)."""
-    voices = NEURAL_VOICES.get(lang_code, NEURAL_VOICES["es"])
+def _edge_tts_generate(text: str, lang_code: str, audio_path: str,
+                       retries: int = 3, voice_override: str = None,
+                       rate: str = "+12%") -> tuple:
+    """Genera audio neural con Edge-TTS rotando voces y devuelve (ok, word_events)."""
+    pool = list(NEURAL_VOICES.get(lang_code, NEURAL_VOICES["es"]))
+    if voice_override and voice_override in pool:
+        pool.remove(voice_override)
+        pool.insert(0, voice_override)
+    else:
+        random.shuffle(pool)
+
     for attempt in range(1, retries + 1):
-        voice = voices[(attempt - 1) % len(voices)]
+        voice = pool[(attempt - 1) % len(pool)]
         try:
-            word_events = asyncio.run(_edge_tts_async(text, voice, audio_path))
+            word_events = asyncio.run(_edge_tts_async(text, voice, audio_path, rate=rate))
             if os.path.exists(audio_path) and os.path.getsize(audio_path) > 2000:
                 print(f"[VOZ NEURAL] Edge-TTS ({voice}) OK: {audio_path}")
                 return True, word_events
@@ -200,19 +209,24 @@ def _master_audio(audio_path: str, lang: str, output_dir: str, adjust_tempo: boo
         print(f"[VOZ] Aviso masterizando audio: {e}")
 
 
-def generate_voice(text: str, lang: str = "es", output_dir: str = TEMP_DIR) -> tuple:
+def generate_voice(text: str, lang: str = "es", output_dir: str = TEMP_DIR,
+                   filename_prefix: str = "narration", voice_override: str = None,
+                   rate: str = "+12%") -> tuple:
     """Genera (audio_mp3_path, srt_path) priorizando voz neural Edge-TTS."""
     os.makedirs(output_dir, exist_ok=True)
     clean_lang = lang.lower().strip()[:2]
     lang_code = clean_lang if clean_lang in NEURAL_VOICES else "es"
 
-    audio_path = os.path.join(output_dir, f"narration_{lang}.mp3")
-    srt_path = os.path.join(output_dir, f"subtitles_{lang}.srt")
+    audio_path = os.path.join(output_dir, f"{filename_prefix}_{lang}.mp3")
+    srt_path = os.path.join(output_dir, f"{filename_prefix}_{lang}.srt")
 
-    clean_spoken = re.sub(r"[🔮✨⚠️🚨⚡️👁️⚖️💔🃏😱*_~`#]", "", text).strip()
+    clean_spoken = re.sub(r"[🔮✨⚠️🚨⚡️👁️⚖️💔🃏😱👑📩🕯️💫🛡️♈️*_~`#]", "", text).strip()
 
     print(f"[VOZ] Generando narración neural ({lang_code})...")
-    ok, word_events = _edge_tts_generate(clean_spoken, lang_code, audio_path)
+    ok, word_events = _edge_tts_generate(
+        clean_spoken, lang_code, audio_path,
+        voice_override=voice_override, rate=rate
+    )
     used_neural = ok
 
     if not ok:
@@ -226,7 +240,7 @@ def generate_voice(text: str, lang: str = "es", output_dir: str = TEMP_DIR) -> t
     if not ok or not os.path.exists(audio_path):
         raise RuntimeError("[VOZ] No se pudo generar el audio. Todos los proveedores fallaron.")
 
-    _master_audio(audio_path, lang, output_dir, adjust_tempo=not used_neural)
+    _master_audio(audio_path, f"{filename_prefix}_{lang}", output_dir, adjust_tempo=not used_neural)
     total_dur = get_audio_duration(audio_path)
 
     if used_neural and _build_srt_from_word_boundaries(word_events, srt_path, total_dur):
